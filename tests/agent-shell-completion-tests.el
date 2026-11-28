@@ -98,16 +98,18 @@ exit function runs, so these start from that state."
       (kill-buffer shell))))
 
 (ert-deftest agent-shell-completion-command-mid-input-test ()
-  "Agents only recognize a command as a message's very first character.
-Anything ahead of the /, including whitespace and earlier lines of a
-multi-line prompt, makes it plain text."
+  "Only `anywhere' offers command completion after earlier input."
   (let ((shell (agent-shell-completion-tests--make-shell)))
     (unwind-protect
         (dolist (input '("  /he" "summarize /he" "summarize\n/he"))
           (with-temp-buffer
             (setq-local agent-shell-completion--shell-buffer shell)
             (insert input)
-            (should-not (agent-shell--command-completion-at-point))))
+            (let ((agent-shell-command-completion-position 'anywhere))
+              (should (equal (nth 2 (agent-shell--command-completion-at-point))
+                             '("help" "compact"))))
+            (let ((agent-shell-command-completion-position 'start))
+              (should-not (agent-shell--command-completion-at-point)))))
       (kill-buffer shell))))
 
 (ert-deftest agent-shell-completion-command-after-shell-prompt-test ()
@@ -124,7 +126,7 @@ multi-line prompt, makes it plain text."
           (should (equal (nth 2 (agent-shell--command-completion-at-point))
                          '("help" "compact")))
           (insert " now what /he")
-          (should-not (agent-shell--command-completion-at-point)))
+          (should (agent-shell--command-completion-at-point)))
       (kill-buffer shell))))
 
 (ert-deftest agent-shell-completion-command-below-stale-prompt-test ()
@@ -140,7 +142,7 @@ is where output begins rather than where typing begins."
           (setq-local comint-last-prompt (cons (copy-marker (- (point) 6))
                                                (copy-marker (point))))
           (save-excursion
-            (insert (propertize "Thinking..." 'field 'output)))
+            (insert (propertize "Thinking... " 'field 'output)))
           (insert "/he")
           (should-not (agent-shell--command-completion-at-point)))
       (kill-buffer shell))))
@@ -197,14 +199,14 @@ Large projects can make @ slow while / stays cheap, so one is often
 wanted without the other."
   (let ((shell (agent-shell-completion-tests--make-shell)))
     (unwind-protect
-        (dolist (case '(((:file . nil) (:command . t)   (:popped . (?/)))
+        (dolist (case '(((:file . nil) (:command . t)   (:popped . (?/ ?/)))
                         ((:file . t)   (:command . nil) (:popped . (?@)))))
           (let ((agent-shell-file-completion-enabled (map-elt case :file))
                 (agent-shell-command-completion-enabled (map-elt case :command))
                 (popped nil))
             (cl-letf (((symbol-function 'completion-at-point)
                        (lambda () (push (char-before) popped))))
-              (dolist (input '("/" "@"))
+              (dolist (input '("/" "use /" "path/" "@"))
                 (with-temp-buffer
                   (setq-local agent-shell-completion--shell-buffer shell)
                   (insert input)
