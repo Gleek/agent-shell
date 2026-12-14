@@ -1010,6 +1010,33 @@ and relabeling from the last end-of-prompt marker uncovers it."
         (agent-shell-chat--relabel)
         (should (equal scoped (agent-shell-chat-mode-tests--overlay-snapshot)))))))
 
+(ert-deftest agent-shell-chat-relabels-submitted-draft-test ()
+  "Submission updates the draft and the new prompt without walking old turns."
+  (agent-shell-chat-mode-tests--with-shell
+    (agent-shell-chat-mode-tests--prompt "Claude> ")
+    (insert "first\n")
+    (agent-shell-chat-mode-tests--marker)
+    (let ((previous (agent-shell-chat--last-marker-start))
+          (agent-shell-chat--labeled t))
+      (insert "answer\n\n")
+      (agent-shell-chat-mode-tests--prompt "Claude> ")
+      (agent-shell-chat--relabel)
+      (insert "next\n")
+      (agent-shell-chat-mode-tests--marker)
+      (insert "\n")
+      (agent-shell-chat-mode-tests--prompt "Claude> ")
+      (agent-shell-chat--relabel-after-event '((:event . input-submitted)))
+      (cancel-timer agent-shell-chat--relabel-timer)
+      (let ((relabel (symbol-function 'agent-shell-chat--relabel)))
+        (cl-letf (((symbol-function 'agent-shell-chat--relabel)
+                   (lambda (from)
+                     (should (equal from previous))
+                     (funcall relabel from))))
+          (agent-shell-chat--relabel-buffer (current-buffer))))
+      (let ((scoped (agent-shell-chat-mode-tests--overlay-snapshot)))
+        (agent-shell-chat--relabel)
+        (should (equal scoped (agent-shell-chat-mode-tests--overlay-snapshot)))))))
+
 (ert-deftest agent-shell-chat-schedules-scoped-relabel-test ()
   "Streaming relabels the last turn; earlier changes relabel the whole buffer."
   (with-temp-buffer

@@ -663,13 +663,14 @@ reach.  With FROM, only sweeps overlays starting at or after FROM."
                (not (memq overlay kept)))
       (delete-overlay overlay))))
 
-(defun agent-shell-chat--last-marker-start ()
-  "Return the start of the buffer's last end-of-prompt marker, or nil.
+(defun agent-shell-chat--last-marker-start (&optional before)
+  "Return the start of the last end-of-prompt marker before BEFORE, or nil.
+BEFORE defaults to the end of the buffer.
 
 For example, over \"Claude> hi\\n<shell-maker-end-of-prompt>\" (a real,
 propertized marker) returns 12."
   (save-excursion
-    (goto-char (point-max))
+    (goto-char (or before (point-max)))
     (let ((found nil))
       (while (and (not found)
                   (re-search-backward "<shell-maker-end-of-prompt>" nil t))
@@ -1222,18 +1223,16 @@ flips between hidden and `Me' immediately across all shells."
 Retries shortly instead when run mid-redisplay (see
 `agent-shell--text-change-unsafe-p').
 
-Relabels only the last turn when every change since the previous
-relabel came after that turn's end-of-prompt marker, and the whole
-buffer otherwise."
+Relabels from the marker preceding the earliest change, or the whole
+buffer if there is no such marker or the affected region is unknown."
   (when (buffer-live-p buffer)
     (with-current-buffer buffer
       (if (agent-shell--text-change-unsafe-p)
           (setq agent-shell-chat--relabel-timer
                 (run-at-time 0.05 nil #'agent-shell-chat--relabel-buffer buffer))
-        (let ((from (when-let* ((change agent-shell-chat--earliest-change)
-                                (marker (agent-shell-chat--last-marker-start))
-                                ((<= marker change)))
-                      marker)))
+        (let ((from (and agent-shell-chat--earliest-change
+                         (agent-shell-chat--last-marker-start
+                          agent-shell-chat--earliest-change))))
           (setq agent-shell-chat--relabel-timer nil)
           (setq agent-shell-chat--earliest-change nil)
           (agent-shell-chat--relabel from))))))
@@ -1273,22 +1272,19 @@ calls at 120 then nil leave nil."
 (defun agent-shell-chat--relabel-after-event (event)
   "Schedule a relabel for shell EVENT.
 
-Streamed output (`agent-message-chunk', `tool-call-update') lands in
-the last turn, so only that turn is relabeled.  Any other event
-relabels the whole buffer.
-
-For example, \\='((:event . agent-message-chunk)) relabels the last turn,
-and \\='((:event . input-submitted)) the whole buffer."
+On submission the draft preceding the new marker becomes a submitted
+prompt.  Include it and the fresh prompt in the same relabel."
   (agent-shell-chat--schedule-relabel-for-change
-   (when (memq (map-elt event :event) '(agent-message-chunk tool-call-update))
-     (point-max))))
+   (pcase (map-elt event :event)
+     ('input-submitted (agent-shell-chat--last-marker-start))
+     ((or 'agent-message-chunk 'tool-call-update) (point-max)))))
 
 (defun agent-shell-chat--relabel-after-section (range)
   "Schedule a relabel for a fragment rendered over RANGE.
 
 Relabels from the fragment's block start, which also covers fragments
 rendered with no event (the live prompt's label would otherwise hide
-them).  A fragment in an earlier turn relabels the whole buffer.
+them).  An earlier fragment also relabels the turns after it.
 
 For example, over \\='((:block . ((:start . 120) (:end . 180)))) schedules
 a relabel covering a change at 120."
