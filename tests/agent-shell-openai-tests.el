@@ -203,7 +203,11 @@
                     (((_meta (terminal_output_delta (data . 42)))) . "```\nsnapshot\n```")
                     (((rawOutput (formatted_output . ""))) . "")
                     (nil . "")
-                    (((_meta (terminal_output_delta (data . "fresh")))) . "```\nfresh\n```")))
+                    (((_meta (terminal_output_delta (data . "\n\n")))) . "")
+                    (((_meta (terminal_output_delta (data . "fresh\n\n"))))
+                     . "```\n\n\nfresh\n```")
+                    (((_meta (terminal_output_delta (data . "more"))))
+                     . "```\n\n\nfresh\n\nmore\n```")))
       (should (equal
                (agent-shell--tool-call-update-output-markdown
                 (agent-shell-openai-tests--adapt-update (car case)))
