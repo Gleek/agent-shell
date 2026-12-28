@@ -854,6 +854,12 @@ Only appears when a session is active."
   :type 'boolean
   :group 'agent-shell)
 
+(defcustom agent-shell-show-account-updates t
+  "Whether account status notifications update the transcript immediately.
+Account and quota data are still available to integrations and turn summaries."
+  :type 'boolean
+  :group 'agent-shell)
+
 (defcustom agent-shell-show-welcome-message t
   "Non-nil to show welcome message."
   :type 'boolean
@@ -4658,18 +4664,23 @@ Clears STATE's `:expanded-activity-group'."
         ((equal (map-elt acp-notification 'method) "auth/status_update")
          (map-put! state :auth-status
                    (agent-shell--make-auth-status (map-elt acp-notification 'params)))
-         (agent-shell--update-bootstrapping-fragment
-          :state state
-          :block-id "auth_status_update"
-          :label-left (propertize "Account" 'font-lock-face 'agent-shell-section-heading)
-          :body (agent-shell--format-auth-status (map-elt state :auth-status)))
+         (when agent-shell-show-account-updates
+           (agent-shell--update-bootstrapping-fragment
+            :state state
+            :block-id "auth_status_update"
+            :label-left (propertize "Account" 'font-lock-face 'agent-shell-section-heading)
+            :body (agent-shell--format-auth-status (map-elt state :auth-status))))
          (agent-shell--emit-event
           :event 'auth-status-update
           :data (list (cons :auth-status (map-elt state :auth-status))
                       (cons :meta (map-nested-elt acp-notification '(params _meta))))))
         ((equal (map-elt acp-notification 'method) "quota/status_update")
          (map-put! state :quota (agent-shell--make-quota (map-elt acp-notification 'params)))
-         (agent-shell--refresh-usage-fragment :state state))
+         (when agent-shell-show-account-updates
+           (agent-shell--refresh-usage-fragment :state state)))
+        ((and (not agent-shell-show-account-updates)
+              (equal (map-elt acp-notification 'method) "_auth/status_update"))
+         nil)
         (acp-logging-enabled
          (agent-shell--update-fragment
           :state state
