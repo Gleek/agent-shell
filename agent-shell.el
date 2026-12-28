@@ -6227,6 +6227,9 @@ variable (see makunbound)"))
     (with-current-buffer shell-buffer
       ;; Apply dir-local variables in agent-shell buffer
       (hack-dir-local-variables-non-file-buffer)
+      ;; ACP owns the conversation; our executor does not read :history.
+      (when (boundp 'shell-maker-include-command-history)
+        (setq-local shell-maker-include-command-history nil))
       ;; Set minimal buffer-local state initialization so `agent-shell-get-config' is available.
       (setq-local agent-shell--state (agent-shell--make-state :agent-config config
                                                               :launch-cookie launch-cookie))
