@@ -642,17 +642,29 @@ passed through to `acp-make-client'."
                      :command-params (cdr wrapped-command)
                      :environment-variables environment-variables
                      :context-buffer context-buffer
-                     :outgoing-request-decorator (when context-buffer
-                                                   (lambda (acp-request)
-                                                     (agent-shell--decorate-outgoing-request
-                                                      :shell-buffer context-buffer
-                                                      :acp-request acp-request))))))
+                     :outgoing-request-decorator
+                     (when context-buffer
+                       (with-current-buffer context-buffer
+                         (unless (map-elt agent-shell--state :client-decorator-installed)
+                           ;; Keep the effective decorator visible in both places
+                           ;; so existing session integrations can wrap it safely.
+                           (let ((decorator (map-elt agent-shell--state :outgoing-request-decorator)))
+                             (setf (map-elt agent-shell--state :outgoing-request-decorator)
+                                   (lambda (request)
+                                     (agent-shell--decorate-outgoing-request
+                                      :shell-buffer context-buffer
+                                      :acp-request request
+                                      :shell-decorator decorator))
+                                   (map-elt agent-shell--state :client-decorator-installed) t)))
+                         (map-elt agent-shell--state :outgoing-request-decorator))))))
 
-(cl-defun agent-shell--decorate-outgoing-request (&key shell-buffer acp-request)
+(cl-defun agent-shell--decorate-outgoing-request (&key shell-buffer acp-request
+                                                       (shell-decorator nil shell-decorator-p))
   "Return ACP-REQUEST as decorated for SHELL-BUFFER.
 
 Runs `agent-shell-outgoing-request-decorator-functions' (including
-SHELL-BUFFER's local ones), then the shell's own decorator (see
+SHELL-BUFFER's local ones), then SHELL-DECORATOR if supplied, or the
+shell's own decorator (see
 `agent-shell-outgoing-request-decorator') last.  A decorator returning
 nil or signalling an error leaves the request as it was.  For example,
 with a hook function adding a `subagents' client capability:
@@ -672,7 +684,9 @@ with a hook function adding a `subagents' client capability:
                                                                    (:acp-request . ,decorated-acp-request))))
                               ;; Keep going, so every decorator runs.
                               nil))
-          (if-let* ((decorator (map-elt agent-shell--state :outgoing-request-decorator)))
+          (if-let* ((decorator (if shell-decorator-p
+                                    shell-decorator
+                                  (map-elt agent-shell--state :outgoing-request-decorator))))
               (agent-shell--apply-request-decorator
                :decorator (lambda (args)
                             (funcall decorator (map-elt args :acp-request)))
